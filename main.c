@@ -81,7 +81,7 @@ typedef struct {
     bool    meter_over[UAC8_METER_BYTES];
     uint8_t decay_div;
 
-    int active_bus;
+    int active_bus, alsa_card; uint8_t sr_base, sr_mult; bool alsa_sr_seen;
     bool show_digital, show_daw_ext, updating_ui;
     bool mem_save_armed, mem_blink_phase;
     guint meter_timer_id, mem_blink_timer_id;
@@ -300,7 +300,7 @@ static bool open_uac8_midi(app_ctx_t *app)
     pthread_mutex_lock(&app->lock);
     if (app->midi_in)  { snd_rawmidi_close(app->midi_in);  app->midi_in = NULL; }
     if (app->midi_out) { snd_rawmidi_close(app->midi_out); app->midi_out = NULL; }
-    app->connected = false;
+    app->connected = false; app->alsa_card = -1;
     int card = -1;
     while (snd_card_next(&card) >= 0 && card >= 0) {
         char *name = NULL;
@@ -406,6 +406,55 @@ static void *midi_tx_worker(void *arg)
     return NULL;
 }
 
+static int find_uac8_pcm_card(void)
+{
+    char path[128], buf[256];
+    for (int c = 0; c < 16; c++) {
+        snprintf(path, sizeof(path), "/proc/asound/card%d/pcm0p/info", c);
+        FILE *fp = fopen(path, "r");
+        if (!fp) continue;
+        size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+        fclose(fp);
+        buf[n] = 0;
+        if (strstr(buf, "UAC-8")) return c;
+    }
+    return -1;
+}
+
+static int read_alsa_hw_sr(app_ctx_t *app)
+{
+    if (app->alsa_card < 0) app->alsa_card = find_uac8_pcm_card();
+    if (app->alsa_card < 0) return -1;
+    static const char * const subs[2] = { "pcm0p/sub0", "pcm0c/sub0" };
+    char path[128], buf[512];
+    bool card_ok = false;
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof(path), "/proc/asound/card%d/%s/hw_params", app->alsa_card, subs[i]);
+        FILE *fp = fopen(path, "r");
+        if (!fp) continue;
+        card_ok = true;
+        size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+        fclose(fp);
+        buf[n] = 0;
+        for (char *ln = buf; *ln; ) {
+            if (strncmp(ln, "rate:", 5) == 0) {
+                unsigned long hz = strtoul(ln + 5, NULL, 10);
+                if (hz == 44100) return 0;
+                if (hz == 48000) return 1;
+                if (hz == 88200) return 2;
+                if (hz == 96000) return 3;
+                if (hz == 176400) return 4;
+                if (hz == 192000) return 5;
+            }
+            char *nl = strchr(ln, 10);
+            if (!nl) break;
+            ln = nl + 1;
+        }
+    }
+    if (!card_ok) app->alsa_card = -1;
+    return -1;
+}
+
 static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t param, uint8_t v1, uint8_t v2)
 {
     if (grp == UAC8_GRP_INPUT) {
@@ -446,9 +495,9 @@ static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t para
         if (param == UAC8_EFX_ON) st->efx_on = v1 ? 1 : 0;
         else if (param == UAC8_EFX_TYPE && v1 < 8) st->efx_type = v1;
     } else if (grp == UAC8_GRP_SYSTEM && ch == 0) {
-        if (param == UAC8_SYS_SAMPLERATE) st->sample_rate = (v1 >= 1 && v1 <= 6) ? (v1 - 1) : (v1 < 6 ? v1 : 0);
+        if (param == UAC8_SYS_SAMPLERATE) { g_app.sr_base = (v1 == 2) ? 1 : 0; int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (!g_app.alsa_sr_seen || st->clock_src != 0) st->sample_rate = (uint8_t)(g_app.sr_mult * 2 + g_app.sr_base); }
         else if (param == UAC8_SYS_CLOCK && v1 < 4) st->clock_src = v1;
-    } else if (grp == UAC8_GRP_GLOBAL && ch == 0) {
+    } else if (grp == UAC8_GRP_GLOBAL && ch == 0) { if (param == 0x14) { g_app.sr_mult = (v1 == 0) ? 0 : ((v1 == 1) ? 1 : 2); int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (!g_app.alsa_sr_seen || st->clock_src != 0) st->sample_rate = (uint8_t)(g_app.sr_mult * 2 + g_app.sr_base); }
     }
 }
 
@@ -550,6 +599,16 @@ static gboolean on_meter_tick(gpointer data)
             gtk_gl_area_queue_render(GTK_GL_AREA(app->daw_meter[p]));
     }
     gtk_gl_area_queue_render(GTK_GL_AREA(app->master_meter));
+    if ((app->decay_div & 3) == 0) {
+        int hw_sr = read_alsa_hw_sr(app);
+        if (hw_sr >= 0) { app->alsa_sr_seen = true;
+            bool sr_chg = false;
+            pthread_mutex_lock(&app->lock);
+            if (app->st.sample_rate != (uint8_t)hw_sr) { app->st.sample_rate = (uint8_t)hw_sr; sr_chg = true; }
+            pthread_mutex_unlock(&app->lock);
+            if (sr_chg) sync_ui_from_state(app);
+        }
+    }
     return G_SOURCE_CONTINUE;
 }
 
