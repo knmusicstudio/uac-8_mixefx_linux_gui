@@ -1,3 +1,5 @@
+![UAC-8 MixEfx for Linux](img.png)
+
 # UAC-8 MixEfx for Linux (Beta)
 
 Unofficial native Linux DSP mixer and control panel for the **ZOOM UAC-8** USB 3.0 audio interface, built in C with GTK+ 3, OpenGL, and ALSA RawMIDI.
