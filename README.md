@@ -18,3 +18,42 @@ Unofficial native Linux DSP mixer and control panel for the **ZOOM UAC-8** USB 3
 On Debian / Ubuntu / Linux Mint:
 ```bash
 sudo apt install build-essential libasound2-dev libgtk-3-dev libepoxy-dev libgl-dev
+```
+
+## Build & Run
+```bash
+cd app
+make
+./uac8-mixefx
+```
+
+## Background Persistence (`systemd --user`)
+To keep the mixer running in the system tray on login, create `~/.config/systemd/user/uac8-mixefx.service`:
+
+```ini
+[Unit]
+Description=ZOOM UAC-8 MixEfx Control Panel
+After=graphical-session.target sound.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/uac-8_mixefx_linux_gui/app
+ExecStart=/path/to/uac-8_mixefx_linux_gui/app/uac8-mixefx
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
+```
+
+Enable and start the service:
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now uac8-mixefx.service
+```
+
+## Status
+**Beta Release** — Core DSP mixing, routing, hardware synchronization, and system tray persistence are functional. Feedback and bug reports are welcome via GitHub Issues.
+
+## Author
+**Syo.D** / [KuroNekoMusicStudio](https://knmusicstudio.com)
