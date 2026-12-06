@@ -176,7 +176,7 @@ void uac8_get_conn_loopback(bool *out_conn, bool *out_lb)
 {
     pthread_mutex_lock(&g_app.lock);
     *out_conn = g_app.connected;
-    *out_lb = (g_app.st.loopback != 0);
+    *out_lb = (g_app.active_bus == 0 && g_app.st.loopback != 0);
     pthread_mutex_unlock(&g_app.lock);
 }
 
@@ -1936,7 +1936,7 @@ static void build_ui(app_ctx_t *app)
     }
     gtk_box_pack_start(GTK_BOX(daw0_col), clk_grid, FALSE, FALSE, 0);
 
-    app->laptop_gl = gl_mk_laptop(120, 28);
+    app->laptop_gl = gl_mk_laptop(136, 38);
     gtk_box_pack_start(GTK_BOX(daw0_col), app->laptop_gl, FALSE, FALSE, 0);
     GtkWidget *sys_hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     app->loopback_btn = gtk_toggle_button_new_with_label("LOOPBACK");
