@@ -787,6 +787,7 @@ static gboolean on_gl_laptop_render(GtkGLArea *area, GdkGLContext *ctx, gpointer
 
     float cx = lw * 0.5f, cy = lh * 0.5f;
     if (conn) push_line(cx - 32.0f, cy, cx - 19.0f, cy, 2.0f, 0.98f,0.55f,0.08f,1.0f);
+    if (lb)   push_line(cx + 19.0f, cy, cx + 32.0f, cy, 2.0f, 0.98f,0.55f,0.08f,1.0f);
 
     push_rect(cx - 18.0f, cy - 11.0f, 36.0f, 20.0f,
               0.38f,0.40f,0.44f,1.0f, 0.22f,0.24f,0.27f,1.0f, 0.10f,0.11f,0.13f,1.0f);
@@ -800,8 +801,8 @@ static gboolean on_gl_laptop_render(GtkGLArea *area, GdkGLContext *ctx, gpointer
                 conn ? 0.75f : 0.18f, conn ? 0.35f : 0.16f, conn ? 0.02f : 0.15f, 1.0f,
                 0.15f,0.16f,0.18f,1.0f);
     push_circle(cx + 32.0f, cy, 3.8f,
-                0.26f, 0.22f, 0.20f, 1.0f,
-                0.18f, 0.16f, 0.15f, 1.0f,
+                lb ? 0.98f : 0.26f, lb ? 0.55f : 0.22f, lb ? 0.08f : 0.20f, 1.0f,
+                lb ? 0.75f : 0.18f, lb ? 0.35f : 0.16f, lb ? 0.02f : 0.15f, 1.0f,
                 0.15f,0.16f,0.18f,1.0f);
 
     flush_prims(GTK_WIDGET(area), lw, lh, pw, ph);
@@ -852,7 +853,7 @@ static gboolean on_gl_gfx_render(GtkGLArea *area, GdkGLContext *ctx, gpointer d)
         } else if (mode >= 4) {
         GtkWidget *tb = gtk_widget_get_ancestor(GTK_WIDGET(area), GTK_TYPE_TOGGLE_BUTTON);
         bool act = tb ? gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tb)) : false;
-        push_rect(0.0f, 0.0f, w, h, act ? 0.30f : 0.28f, act ? 0.86f : 0.30f, act ? 1.00f : 0.34f, 1.0f, act ? 0.06f : 0.18f, act ? 0.68f : 0.20f, act ? 0.90f : 0.23f, 1.0f, 0.12f, 0.14f, 0.18f, 1.0f);
+        push_rect(0.0f, 0.0f, w, h, act ? 1.00f : 0.28f, act ? 0.93f : 0.30f, act ? 0.35f : 0.34f, 1.0f, act ? 0.98f : 0.18f, act ? 0.75f : 0.20f, act ? 0.18f : 0.23f, 1.0f, 0.12f, 0.14f, 0.18f, 1.0f);
         float ir = act ? 0.04f : 0.90f, ig = act ? 0.10f : 0.92f, ib = act ? 0.16f : 0.95f;
         if (mode == 4) {
             push_rect(cx - 3.6f, cy - 1.5f, 4.4f, 3.0f, ir,ig,ib,1.0f, ir,ig,ib,1.0f, 0,0,0,0);
