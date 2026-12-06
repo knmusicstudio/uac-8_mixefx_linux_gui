@@ -218,6 +218,8 @@ static void on_gl_unrealize(GtkWidget *w, gpointer d)
     res->ctx = NULL;
 }
 
+static void on_gl_state_flags(GtkWidget *w, GtkStateFlags prev, gpointer d) { (void)prev; (void)d; gtk_gl_area_queue_render(GTK_GL_AREA(w)); }
+
 static void setup_gl_widget(GtkWidget *gl, float bg_r, float bg_g, float bg_b)
 {
     gtk_gl_area_set_required_version(GTK_GL_AREA(gl), 3, 3);
@@ -227,6 +229,7 @@ static void setup_gl_widget(GtkWidget *gl, float bg_r, float bg_g, float bg_b)
     g_signal_connect(gl, "realize", G_CALLBACK(on_gl_realize), NULL);
     g_signal_connect(gl, "resize", G_CALLBACK(on_gl_resize), NULL);
     g_signal_connect(gl, "unrealize", G_CALLBACK(on_gl_unrealize), NULL);
+    g_signal_connect(gl, "state-flags-changed", G_CALLBACK(on_gl_state_flags), NULL);
 }
 
 static void begin_frame(GtkWidget *w, int *out_lw, int *out_lh, int *out_pw, int *out_ph)
@@ -250,7 +253,7 @@ static void flush_prims(GtkWidget *w, int lw, int lh, int pw, int ph)
     glViewport(0, 0, pw, ph);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_SCISSOR_TEST);
-    glClearColor(res->bg_r, res->bg_g, res->bg_b, 1.0f);
+    if (!gtk_widget_is_sensitive(w) && res->bg_r > 0.80f) glClearColor(0.784f, 0.796f, 0.824f, 1.0f); else glClearColor(res->bg_r, res->bg_g, res->bg_b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -371,6 +374,7 @@ static gboolean on_gl_knob_render(GtkGLArea *area, GdkGLContext *ctx, gpointer d
     float cx = lw * 0.5f, cy = lh * 0.5f + (k->steps == 8 ? 4.0f : 0.0f);
     float r = (k->steps == 8) ? 23.0f : (fminf((float)lw, (float)lh) * 0.40f);
     int cur = (int)lround(k->val);
+    bool sens = gtk_widget_is_sensitive(GTK_WIDGET(area));
 
     if (k->steps == 8) {
         /* 8-step EFFECT rotary: clean white arc + 4 group dividers + indicator dots */
@@ -394,14 +398,17 @@ static gboolean on_gl_knob_render(GtkGLArea *area, GdkGLContext *ctx, gpointer d
         }
     } else {
         push_arc(cx, cy, r + 2.8f, 1.3f, 0.75f * (float)M_PI, 0.25f * (float)M_PI,
-                 0.38f, 0.40f, 0.44f, 1.0f);
+                 sens ? 0.38f : 0.62f, sens ? 0.40f : 0.64f, sens ? 0.44f : 0.68f, 1.0f);
     }
 
     float norm = (k->max_v > k->min_v) ? (float)((k->val - k->min_v) / (k->max_v - k->min_v)) : 0.0f;
     float ang = ((k->steps == 8 ? 0.76f : 0.75f) + norm * (k->steps == 8 ? 1.48f : 1.50f)) * (float)M_PI;
 
-    push_circle(cx, cy + 1.5f, r, 0,0,0,0.38f, 0,0,0,0.38f, 0,0,0,0);
-    if (k->silver) {
+    if (sens) push_circle(cx, cy + 1.5f, r, 0,0,0,0.38f, 0,0,0,0.38f, 0,0,0,0);
+    if (!sens) {
+        push_circle(cx, cy, r, 0.79f,0.81f,0.84f,1.0f, 0.69f,0.71f,0.75f,1.0f, 0.56f,0.58f,0.62f,1.0f);
+        push_line(cx + cosf(ang) * (r * 0.22f), cy + sinf(ang) * (r * 0.22f), cx + cosf(ang) * (r * 0.90f), cy + sinf(ang) * (r * 0.90f), 2.0f, 0.52f, 0.54f, 0.58f, 1.0f);
+    } else if (k->silver) {
         push_circle(cx, cy, r, 0.98f,0.99f,1.00f,1.0f, 0.54f,0.57f,0.62f,1.0f, 0.16f,0.17f,0.19f,1.0f);
         push_circle(cx, cy, r * 0.76f, 0.86f,0.88f,0.91f,0.65f, 0.66f,0.69f,0.74f,0.65f, 0,0,0,0);
         push_line(cx + cosf(ang) * (r * 0.20f), cy + sinf(ang) * (r * 0.20f),
@@ -433,6 +440,7 @@ static void knob_notify(GtkWidget *w, gl_knob_t *k, double nv)
 
 static gboolean on_gl_knob_press(GtkWidget *w, GdkEventButton *ev, gpointer d)
 {
+    if (!gtk_widget_is_sensitive(w)) return FALSE;
     gl_knob_t *k = (gl_knob_t *)d;
     if (ev->type == GDK_2BUTTON_PRESS && ev->button == 1) {
         k->dragging = false;
@@ -469,6 +477,7 @@ static gboolean on_gl_knob_mot(GtkWidget *w, GdkEventMotion *ev, gpointer d)
 
 static gboolean on_gl_knob_scr(GtkWidget *w, GdkEventScroll *ev, gpointer d)
 {
+    if (!gtk_widget_is_sensitive(w)) return FALSE;
     gl_knob_t *k = (gl_knob_t *)d;
     bool fine = (ev->state & GDK_SHIFT_MASK) != 0;
     double step = (k->steps > 0) ? 1.0 : (fine ? 1.0 : ((k->max_v - k->min_v) > 100.0 ? 4.0 : 2.0));
@@ -523,28 +532,30 @@ static gboolean on_gl_fader_render(GtkGLArea *area, GdkGLContext *ctx, gpointer 
 
     float top = 11.0f, bot = (float)lh - 11.0f, span = bot - top;
     float tx = lw * 0.5f + 5.0f;
+    bool sens = gtk_widget_is_sensitive(GTK_WIDGET(area));
+    float tc_r = sens ? 0.12f : 0.56f, tc_g = sens ? 0.13f : 0.58f, tc_b = sens ? 0.15f : 0.62f;
 
     for (int i = 0; i <= 10; i++) {
         float y = top + (span * i) / 10.0f;
-        push_line(tx - 9.0f, y, tx + 8.0f, y, 1.0f, 0.42f, 0.44f, 0.48f, 1.0f);
+        push_line(tx - 9.0f, y, tx + 8.0f, y, 1.0f, sens ? 0.42f : 0.66f, sens ? 0.44f : 0.68f, sens ? 0.48f : 0.72f, 1.0f);
     }
 
     if (f->max_v == 200) {
         float y0 = bot - (150.0f / 200.0f) * span;
-        push_line(tx - 10.0f, y0, tx + 9.0f, y0, 1.4f, 0.85f, 0.40f, 0.05f, 1.0f);
-        push_text(1.0f, top - 3.5f, 1.0f, "+6", 0.12f, 0.13f, 0.15f);
-        push_text(4.0f, y0  - 3.5f, 1.0f, "0",  0.12f, 0.13f, 0.15f);
+        push_line(tx - 10.0f, y0, tx + 9.0f, y0, 1.4f, sens ? 0.85f : 0.60f, sens ? 0.40f : 0.62f, sens ? 0.05f : 0.66f, 1.0f);
+        push_text(1.0f, top - 3.5f, 1.0f, "+6", tc_r, tc_g, tc_b);
+        push_text(4.0f, y0  - 3.5f, 1.0f, "0",  tc_r, tc_g, tc_b);
     } else {
-        push_text(4.0f, top - 3.5f, 1.0f, "0",  0.12f, 0.13f, 0.15f);
+        push_text(4.0f, top - 3.5f, 1.0f, "0",  tc_r, tc_g, tc_b);
     }
-    push_text(1.0f, bot - 3.5f, 1.0f, "-~", 0.12f, 0.13f, 0.15f);
+    push_text(1.0f, bot - 3.5f, 1.0f, "-~", tc_r, tc_g, tc_b);
 
-    push_rect(tx - 2.0f, top, 4.0f, span, 0.07f,0.08f,0.09f,1.0f, 0.07f,0.08f,0.09f,1.0f, 0,0,0,0);
+    push_rect(tx - 2.0f, top, 4.0f, span, sens ? 0.07f : 0.60f, sens ? 0.08f : 0.62f, sens ? 0.09f : 0.66f, 1.0f, sens ? 0.07f : 0.60f, sens ? 0.08f : 0.62f, sens ? 0.09f : 0.66f, 1.0f, 0,0,0,0);
 
     float cy = bot - ((float)f->val / f->max_v) * span;
     push_rect(tx - 7.5f, cy - 9.0f, 15.0f, 18.0f,
-              0.96f,0.97f,0.99f,1.0f, 0.44f,0.47f,0.52f,1.0f, 0.14f,0.15f,0.18f,1.0f);
-    push_line(tx - 6.5f, cy, tx + 6.5f, cy, 1.8f, 0.08f, 0.09f, 0.11f, 1.0f);
+              sens ? 0.96f : 0.80f, sens ? 0.97f : 0.82f, sens ? 0.99f : 0.85f, 1.0f, sens ? 0.44f : 0.70f, sens ? 0.47f : 0.72f, sens ? 0.52f : 0.76f, 1.0f, sens ? 0.14f : 0.56f, sens ? 0.15f : 0.58f, sens ? 0.18f : 0.62f, 1.0f);
+    push_line(tx - 6.5f, cy, tx + 6.5f, cy, 1.8f, sens ? 0.08f : 0.52f, sens ? 0.09f : 0.54f, sens ? 0.11f : 0.58f, 1.0f);
 
     flush_prims(GTK_WIDGET(area), lw, lh, pw, ph);
     return TRUE;
@@ -565,6 +576,7 @@ static void fader_apply(GtkWidget *w, gl_fader_t *f, double nv)
 
 static gboolean on_gl_fader_press(GtkWidget *w, GdkEventButton *ev, gpointer d)
 {
+    if (!gtk_widget_is_sensitive(w)) return FALSE;
     gl_fader_t *f = (gl_fader_t *)d;
     if (ev->type == GDK_2BUTTON_PRESS && ev->button == 1) {
         f->dragging = false;
@@ -609,6 +621,7 @@ static gboolean on_gl_fader_mot(GtkWidget *w, GdkEventMotion *ev, gpointer d)
 
 static gboolean on_gl_fader_scr(GtkWidget *w, GdkEventScroll *ev, gpointer d)
 {
+    if (!gtk_widget_is_sensitive(w)) return FALSE;
     gl_fader_t *f = (gl_fader_t *)d;
     int step = (ev->state & GDK_SHIFT_MASK) ? 1 : 3;
     double dy = (ev->direction == GDK_SCROLL_UP) ? 1.0 : (ev->direction == GDK_SCROLL_DOWN ? -1.0 : -ev->delta_y);
@@ -651,10 +664,12 @@ static gboolean on_gl_meter_render(GtkGLArea *area, GdkGLContext *ctx, gpointer 
     bool ol = false, or_ = false;
     uac8_get_meter_chan(li, &vl, &hl, &ol);
     if (st) uac8_get_meter_chan(ri, &vr, &hr, &or_);
+    bool sens = gtk_widget_is_sensitive(GTK_WIDGET(area));
+    if (!sens) { vl = hl = vr = hr = 0; ol = or_ = false; }
 
     push_rect(0, 0, (float)lw, (float)lh,
-              0.06f, 0.07f, 0.08f, 1.0f,
-              0.06f, 0.07f, 0.08f, 1.0f,
+              sens ? 0.06f : 0.36f, sens ? 0.07f : 0.38f, sens ? 0.08f : 0.42f, 1.0f,
+              sens ? 0.06f : 0.36f, sens ? 0.07f : 0.38f, sens ? 0.08f : 0.42f, 1.0f,
               0.24f, 0.26f, 0.30f, 1.0f);
 
     float pad_x = 3.0f, pad_y = 3.0f, gap = 3.0f;
@@ -684,6 +699,7 @@ static gboolean on_gl_meter_render(GtkGLArea *area, GdkGLContext *ctx, gpointer 
                 else if (s == 6) { cr = 0.25f; cg = 0.19f; cb = 0.09f; }
                 else             { cr = 0.12f; cg = 0.22f; cb = 0.15f; }
             }
+            if (!sens) { cr = 0.44f; cg = 0.46f; cb = 0.50f; }
             push_rect(bx, y + 1.0f, bw, sh - 2.0f, cr,cg,cb,1.0f, cr,cg,cb,1.0f, 0,0,0,0);
         }
     }
@@ -845,7 +861,8 @@ static gboolean on_gl_gfx_render(GtkGLArea *area, GdkGLContext *ctx, gpointer d)
 
     float w = (float)lw, h = (float)lh;
     float cx = w * 0.5f, cy = h * 0.5f;
-    float cr = 0.42f, cg = 0.45f, cb = 0.50f;
+    bool sens = gtk_widget_is_sensitive(GTK_WIDGET(area));
+    float cr = sens ? 0.42f : 0.66f, cg = sens ? 0.45f : 0.68f, cb = sens ? 0.50f : 0.72f;
 
     if (mode == 0) {
         /* INPUT -> COMPUTER thick right arrow */
@@ -868,7 +885,8 @@ static gboolean on_gl_gfx_render(GtkGLArea *area, GdkGLContext *ctx, gpointer d)
         push_line(x0, cy, x1, cy, 1.3f, 0.35f,0.37f,0.41f,1.0f);
         } else if (mode >= 4) {
         GtkWidget *tb = gtk_widget_get_ancestor(GTK_WIDGET(area), GTK_TYPE_TOGGLE_BUTTON);
-        bool act = tb ? gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tb)) : false;
+        bool act = (sens && tb) ? gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tb)) : false;
+        if (!sens) { push_rect(0.0f, 0.0f, w, h, 0.68f,0.70f,0.74f,1.0f, 0.64f,0.66f,0.70f,1.0f, 0.52f,0.54f,0.58f,1.0f); } else
         push_rect(0.0f, 0.0f, w, h, act ? 1.00f : 0.28f, act ? 0.93f : 0.30f, act ? 0.35f : 0.34f, 1.0f, act ? 0.98f : 0.18f, act ? 0.75f : 0.20f, act ? 0.18f : 0.23f, 1.0f, 0.12f, 0.14f, 0.18f, 1.0f);
         float ir = act ? 0.04f : 0.90f, ig = act ? 0.10f : 0.92f, ib = act ? 0.16f : 0.95f;
         if (mode == 4) {
