@@ -60,7 +60,8 @@
 #define UAC8_SYS_SAMPLERATE   0x00 /* 1..6 -> 44.1k..192k */
 #define UAC8_SYS_CLOCK        0x01 /* 0=INTERNAL, 1=S/PDIF, 2=ADAT, 3=WORD CLOCK */
 #define UAC8_GLB_LOOPBACK     0x00
-#define UAC8_GLB_UPSAMPLING   0x12
+#define UAC8_GLB_UPSAMPLING   0x01
+#define UAC8_GLB_PHONE2_SRC   0x12 /* ch 0, 0..4 */
 #define UAC8_GLB_POWER_MGMT   0x14 /* ch 0, 0=OFF, 1=ON */
 
 /* Q7 dB 定数 (1dB = 128) */
