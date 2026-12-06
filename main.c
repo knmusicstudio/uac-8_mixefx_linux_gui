@@ -81,7 +81,7 @@ typedef struct {
     bool    meter_over[UAC8_METER_BYTES];
     uint8_t decay_div;
 
-    int active_bus, alsa_card; uint8_t sr_base, sr_mult; bool alsa_sr_seen;
+    int active_bus, alsa_card; bool alsa_sr_seen;
     bool show_digital, show_daw_ext, updating_ui;
     bool mem_save_armed, mem_blink_phase;
     guint meter_timer_id, mem_blink_timer_id;
@@ -98,6 +98,7 @@ typedef struct {
     GtkWidget *in_efx_knob[UAC8_NUM_IN_STRIPS], *in_meter[UAC8_NUM_IN_STRIPS];
 
     GtkWidget *sr_dot[6], *clk_btn[4], *clk_led[4], *laptop_gl;
+    GtkWidget *loopback_btn, *pwr_mgmt_btn, *mi_pwr_mgmt;
     GtkWidget *mem_btn[3], *mem_save_btn;
     GtkWidget *daw_phase_btn[UAC8_NUM_DAW_PAIRS], *daw_efx_lbl[UAC8_NUM_DAW_PAIRS];
     GtkWidget *daw_efx_knob[UAC8_NUM_DAW_PAIRS], *daw_meter[UAC8_NUM_DAW_PAIRS];
@@ -175,7 +176,7 @@ void uac8_get_conn_loopback(bool *out_conn, bool *out_lb)
 {
     pthread_mutex_lock(&g_app.lock);
     *out_conn = g_app.connected;
-    *out_lb = false;
+    *out_lb = (g_app.st.loopback != 0);
     pthread_mutex_unlock(&g_app.lock);
 }
 
@@ -291,7 +292,7 @@ static void fmt_pan(uint8_t v, char *buf, size_t n)
 static bool is_allowed_sysex_write(uint8_t grp, uint8_t ch, uint8_t param)
 {
     if (grp < UAC8_GRP_GLOBAL) return true;
-    (void)ch; (void)param;
+    if (grp == UAC8_GRP_GLOBAL && ch == 0 && param == UAC8_GLB_POWER_MGMT) return true;
     return false;
 }
 
@@ -486,7 +487,7 @@ static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t para
         }
     } else if (grp == UAC8_GRP_MASTER) {
         if (param == UAC8_MST_MUTE && ch < UAC8_NUM_BUSES) st->master_mute[ch] = v1 ? 1 : 0;
-        else if (param == UAC8_MST_PHONES1_SRC && ch == 0 && v1 < 5) st->phones1_src = v1;
+        else if (param == UAC8_MST_LOOPBACK && ch == 0) st->loopback = v1 ? 1 : 0;
         else if (param == UAC8_MST_PHONES2_SRC && ch == 0 && v1 < 5) st->phones2_src = v1;
         else if (param == UAC8_MST_EFX_RET_MUTE && ch < UAC8_NUM_BUSES) st->efx_ret_mute[ch] = v1 ? 1 : 0;
         else if (param == UAC8_MST_EFX_RET && ch < UAC8_NUM_BUSES) st->efx_return_q7[ch] = uac8_decode_q7(v1, v2);
@@ -495,9 +496,9 @@ static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t para
         if (param == UAC8_EFX_ON) st->efx_on = v1 ? 1 : 0;
         else if (param == UAC8_EFX_TYPE && v1 < 8) st->efx_type = v1;
     } else if (grp == UAC8_GRP_SYSTEM && ch == 0) {
-        if (param == UAC8_SYS_SAMPLERATE) { g_app.sr_base = (v1 == 2) ? 1 : 0; int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (!g_app.alsa_sr_seen || st->clock_src != 0) st->sample_rate = (uint8_t)(g_app.sr_mult * 2 + g_app.sr_base); }
+        if (param == UAC8_SYS_SAMPLERATE) { int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (v1 >= 1 && v1 <= 6) st->sample_rate = (uint8_t)(v1 - 1); else if (v1 == 0) st->sample_rate = 0; }
         else if (param == UAC8_SYS_CLOCK && v1 < 4) st->clock_src = v1;
-    } else if (grp == UAC8_GRP_GLOBAL && ch == 0) { if (param == 0x14) { g_app.sr_mult = (v1 == 0) ? 0 : ((v1 == 1) ? 1 : 2); int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (!g_app.alsa_sr_seen || st->clock_src != 0) st->sample_rate = (uint8_t)(g_app.sr_mult * 2 + g_app.sr_base); }
+    } else if (grp == UAC8_GRP_GLOBAL && ch == 0) { if (param == UAC8_GLB_POWER_MGMT) st->power_mgmt = v1 ? 1 : 0;
     }
 }
 
@@ -640,6 +641,7 @@ static void push_full_state_to_hw(app_ctx_t *app)
     send_uac8_param(app, UAC8_GRP_EFFECT, 0, UAC8_EFX_ON, st.efx_on, 0);
     send_uac8_param(app, UAC8_GRP_EFFECT, 0, UAC8_EFX_TYPE, st.efx_type, 0);
     send_uac8_param(app, UAC8_GRP_MASTER, 0, UAC8_MST_PHONES2_SRC, st.phones2_src, 0);
+    send_uac8_param(app, UAC8_GRP_MASTER, 0, UAC8_MST_LOOPBACK, st.loopback ? 1 : 0, 0);
 
     for (int b = 0; b < UAC8_NUM_BUSES; b++) {
         send_uac8_param(app, UAC8_GRP_MASTER, (uint8_t)b, UAC8_MST_MUTE, st.master_mute[b], 0);
@@ -683,6 +685,7 @@ static bool load_state_file(const char *path, uac8_state_t *out_st)
     if (ok) {
         tmp.sample_rate = out_st->sample_rate;
         tmp.clock_src   = out_st->clock_src;
+        tmp.power_mgmt  = out_st->power_mgmt;
         memset(tmp.meter_raw, 0, sizeof(tmp.meter_raw));
         memset(tmp.meter_peak, 0, sizeof(tmp.meter_peak));
         *out_st = tmp;
@@ -692,9 +695,9 @@ static bool load_state_file(const char *path, uac8_state_t *out_st)
 
 static void init_default_state(uac8_state_t *st)
 {
-    uint8_t sr = st->sample_rate, clk = st->clock_src;
+    uint8_t sr = st->sample_rate, clk = st->clock_src, pm = st->power_mgmt;
     memset(st, 0, sizeof(*st));
-    st->sample_rate = sr; st->clock_src = clk;
+    st->sample_rate = sr; st->clock_src = clk; st->power_mgmt = pm;
     st->efx_on = 1;
     for (int i = 0; i < UAC8_NUM_HW_CH; i++) st->efx_send_q7[i] = UAC8_Q7_INF;
     for (int i = 0; i < UAC8_NUM_DAW_CH; i++) st->daw_efx_send_q7[i] = UAC8_Q7_INF;
@@ -752,7 +755,7 @@ static void update_visibility(app_ctx_t *app)
 
 static void format_bus_hdr(const uac8_state_t *st, int bus, bool with_mix, char *buf, size_t n)
 {
-    bool p1 = (bus == 0 || st->phones1_src == bus);
+    bool p1 = (bus == 0);
     bool p2 = (bus < 5 && st->phones2_src == bus);
     const char *sfx = with_mix ? " MIXER" : "";
     if (p1 && p2) snprintf(buf, n, "%s & PHONES 1/2%s", BUS_NAMES[bus], sfx);
@@ -804,6 +807,14 @@ static void sync_ui_from_state(app_ctx_t *app)
         gtk_gl_area_queue_render(GTK_GL_AREA(app->clk_led[i]));
     }
     if (app->laptop_gl) gtk_gl_area_queue_render(GTK_GL_AREA(app->laptop_gl));
+    if (app->loopback_btn) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->loopback_btn), st.loopback != 0);
+        gtk_widget_set_sensitive(app->loopback_btn, bus == 0);
+    }
+    if (app->pwr_mgmt_btn)
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pwr_mgmt_btn), st.power_mgmt != 0);
+    if (app->mi_pwr_mgmt)
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->mi_pwr_mgmt), st.power_mgmt != 0);
 
     for (int p = 0; p < UAC8_NUM_DAW_PAIRS; p++) {
         int ch = p * 2;
@@ -1214,6 +1225,37 @@ static void on_clk_toggled(GtkToggleButton *b, gpointer d)
 }
 
 
+static void set_pwr_mgmt_state(uint8_t v)
+{
+    pthread_mutex_lock(&g_app.lock); g_app.st.power_mgmt = v ? 1 : 0; pthread_mutex_unlock(&g_app.lock);
+    send_uac8_param(&g_app, UAC8_GRP_GLOBAL, 0, UAC8_GLB_POWER_MGMT, v ? 1 : 0, 0);
+    sync_ui_from_state(&g_app);
+}
+
+static void on_loopback_toggled(GtkToggleButton *b, gpointer d)
+{
+    (void)d;
+    if (g_app.updating_ui) return;
+    uint8_t v = gtk_toggle_button_get_active(b) ? 1 : 0;
+    pthread_mutex_lock(&g_app.lock); g_app.st.loopback = v; pthread_mutex_unlock(&g_app.lock);
+    send_uac8_param(&g_app, UAC8_GRP_MASTER, 0, UAC8_MST_LOOPBACK, v, 0);
+    sync_ui_from_state(&g_app);
+}
+
+static void on_pwr_mgmt_toggled(GtkToggleButton *b, gpointer d)
+{
+    (void)d;
+    if (g_app.updating_ui) return;
+    set_pwr_mgmt_state(gtk_toggle_button_get_active(b) ? 1 : 0);
+}
+
+static void on_menu_pwr_mgmt_toggled(GtkCheckMenuItem *mi, gpointer d)
+{
+    (void)d;
+    if (g_app.updating_ui) return;
+    set_pwr_mgmt_state(gtk_check_menu_item_get_active(mi) ? 1 : 0);
+}
+
 static void on_efx_on_toggled(GtkToggleButton *b, gpointer d)
 {
     (void)d;
@@ -1541,12 +1583,12 @@ static void apply_css(void)
         ".mem-blink { background-image: linear-gradient(180deg, #ffb300, #ef6c00); color: #111111; border-color: #ffe082; font-weight: bold; }"
         ".link-bar { color: #4e535c; font-size: 8px; font-weight: bold; }"
         "button, togglebutton { background-image: linear-gradient(180deg, #f5f6f8 0%, #d6d9df 100%); color: #181a1e; border: 1px solid #6c717a; border-radius: 3px; padding: 0 3px; min-height: 14px; min-width: 14px; }"
-        "button:hover, togglebutton:hover { background-image: linear-gradient(180deg, #ffffff 0%, #e1e4ea 100%); }"
-        "togglebutton:checked { background-image: linear-gradient(180deg, #6be4ff 0%, #18b6e6 100%); color: #0b1622; border-color: #00789c; font-weight: bold; }"
+        "button:hover:not(:checked) { background-image: linear-gradient(180deg, #ffffff 0%, #e1e4ea 100%); }" "button:disabled, togglebutton:disabled { background-image: none; background-color: #c2c5cc; color: #7a7f89; border-color: #9ba0aa; }"
+        "button:checked { background-image: linear-gradient(180deg, #ffee58 0%, #fbc02d 100%); color: #111111; border-color: #9e7400; font-weight: bold; }"
         ".clk-btn { font-size: 8px; padding: 1px 2px; }"
         ".clk-btn:checked { background-image: linear-gradient(180deg, #282c34 0%, #14161a 100%); color: #ffb300; border: 1px solid #ff8f00; font-weight: bold; }"
         ".mute-btn:checked { background-image: linear-gradient(180deg, #ff9800 0%, #e65100 100%); color: #111111; }"
-        ".solo-btn:checked { background-image: linear-gradient(180deg, #ffee58 0%, #fbc02d 100%); color: #111111; }"
+        ".solo-btn:checked { background-image: linear-gradient(180deg, #ffee58 0%, #fbc02d 100%); color: #111111; }" ".eco-btn:checked, .eco-btn:checked:hover { background-image: linear-gradient(180deg, #ffee58 0%, #fbc02d 100%); color: #111111; border-color: #9e7400; font-weight: bold; }"
         ".bus-tab { font-weight: bold; border-radius: 4px 4px 1px 1px; }"
         ".bus-tab:checked { background-image: linear-gradient(180deg, #2a2d33 0%, #0f1114 100%); color: #ffffff; border-color: #000000; }"
         ".bus-dig { color: #0a58b8; font-weight: bold; border-radius: 4px 4px 1px 1px; }"
@@ -1572,6 +1614,8 @@ static GtkWidget *mk_icon_toggle(int icon_mode, const char *text)
     gtk_box_pack_start(GTK_BOX(hb), ico, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(hb), lbl, FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(btn), hb);
+    gtk_style_context_add_class(gtk_widget_get_style_context(btn), "eco-btn");
+    g_signal_connect_swapped(btn, "toggled", G_CALLBACK(gtk_gl_area_queue_render), ico);
     return btn;
 }
 
@@ -1627,6 +1671,13 @@ static void build_ui(app_ctx_t *app)
     gtk_menu_shell_append(GTK_MENU_SHELL(m_dev), mi_reconn);
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(mi_dev), m_dev);
     gtk_menu_shell_append(GTK_MENU_SHELL(mbar), mi_file);
+    GtkWidget *mi_sys = gtk_menu_item_new_with_label("System");
+    GtkWidget *m_sys = gtk_menu_new();
+    app->mi_pwr_mgmt = gtk_check_menu_item_new_with_label("Enable Power Management function.");
+    g_signal_connect(app->mi_pwr_mgmt, "toggled", G_CALLBACK(on_menu_pwr_mgmt_toggled), NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(m_sys), app->mi_pwr_mgmt);
+    gtk_menu_item_set_submenu(GTK_MENU_ITEM(mi_sys), m_sys);
+    gtk_menu_shell_append(GTK_MENU_SHELL(mbar), mi_sys);
     gtk_menu_shell_append(GTK_MENU_SHELL(mbar), mi_dev);
     gtk_box_pack_start(GTK_BOX(root_vbox), mbar, FALSE, FALSE, 0);
 
@@ -1887,6 +1938,16 @@ static void build_ui(app_ctx_t *app)
 
     app->laptop_gl = gl_mk_laptop(120, 28);
     gtk_box_pack_start(GTK_BOX(daw0_col), app->laptop_gl, FALSE, FALSE, 0);
+    GtkWidget *sys_hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    app->loopback_btn = gtk_toggle_button_new_with_label("LOOPBACK");
+    app->pwr_mgmt_btn = gtk_toggle_button_new_with_label("ECO");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->pwr_mgmt_btn), "eco-btn");
+    gtk_widget_set_tooltip_text(app->pwr_mgmt_btn, "Enable Power Management function.");
+    g_signal_connect(app->loopback_btn, "toggled", G_CALLBACK(on_loopback_toggled), NULL);
+    g_signal_connect(app->pwr_mgmt_btn, "toggled", G_CALLBACK(on_pwr_mgmt_toggled), NULL);
+    gtk_box_pack_start(GTK_BOX(sys_hb), app->loopback_btn, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(sys_hb), app->pwr_mgmt_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(daw0_col), sys_hb, FALSE, FALSE, 1);
 
 
     gtk_box_pack_start(GTK_BOX(daw0_col), gtk_label_new(""), TRUE, TRUE, 0);
