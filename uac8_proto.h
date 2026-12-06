@@ -46,7 +46,7 @@
 
 /* Grp 0x40 (MASTER / OUTPUT) */
 #define UAC8_MST_MUTE         0x00 /* ch 0..9, 0..1 */
-#define UAC8_MST_PHONES1_SRC  0x01 /* ch 0, 0..4 */
+#define UAC8_MST_LOOPBACK     0x01 /* ch 0, 0=OFF, 1=ON */
 #define UAC8_MST_PHONES2_SRC  0x02 /* ch 0, 0..4 */
 #define UAC8_MST_EFX_RET_MUTE 0x03 /* ch 0..9, 0..1 */
 #define UAC8_MST_EFX_RET      0x04 /* ch 0..9, 14bit signed Q7 dB */
@@ -61,6 +61,7 @@
 #define UAC8_SYS_CLOCK        0x01 /* 0=INTERNAL, 1=S/PDIF, 2=ADAT, 3=WORD CLOCK */
 #define UAC8_GLB_LOOPBACK     0x00
 #define UAC8_GLB_UPSAMPLING   0x01
+#define UAC8_GLB_POWER_MGMT   0x14 /* ch 0, 0=OFF, 1=ON */
 
 /* Q7 dB 定数 (1dB = 128) */
 #define UAC8_Q7_INF           (-8128) /* (64, 64) = -inf */
@@ -113,7 +114,7 @@ typedef struct {
     uint8_t master_mute[UAC8_NUM_BUSES];
     int16_t efx_return_q7[UAC8_NUM_BUSES];
     uint8_t efx_ret_mute[UAC8_NUM_BUSES];
-    uint8_t phones1_src;
+    uint8_t power_mgmt;
     uint8_t phones2_src;
 
     uint8_t efx_on;
