@@ -35,17 +35,17 @@ To keep the mixer running in the system tray on login, create `~/.config/systemd
 ```ini
 [Unit]
 Description=ZOOM UAC-8 MixEfx Control Panel
-After=graphical-session.target sound.target
 
 [Service]
 Type=simple
-WorkingDirectory=/path/to/uac-8_mixefx_linux_gui/app
-ExecStart=/path/to/uac-8_mixefx_linux_gui/app/uac8-mixefx
+Environment=DISPLAY=:0
+WorkingDirectory=/path/to/uac-8_mixefx_linux_gui
+ExecStart=/path/to/uac-8_mixefx_linux_gui/uac8-mixefx
 Restart=on-failure
 RestartSec=3
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=default.target
 ```
 
 Enable and start the service:
