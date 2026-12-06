@@ -292,7 +292,7 @@ static void fmt_pan(uint8_t v, char *buf, size_t n)
 static bool is_allowed_sysex_write(uint8_t grp, uint8_t ch, uint8_t param)
 {
     if (grp < UAC8_GRP_GLOBAL) return true;
-    if (grp == UAC8_GRP_GLOBAL && ch == 0 && (param == UAC8_GLB_POWER_MGMT || param == UAC8_GLB_UPSAMPLING)) return true;
+    if (grp == UAC8_GRP_GLOBAL && ch == 0 && (param == UAC8_GLB_POWER_MGMT || param == UAC8_GLB_UPSAMPLING || param == UAC8_GLB_PHONE2_SRC)) return true;
     return false;
 }
 
@@ -488,7 +488,6 @@ static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t para
     } else if (grp == UAC8_GRP_MASTER) {
         if (param == UAC8_MST_MUTE && ch < UAC8_NUM_BUSES) st->master_mute[ch] = v1 ? 1 : 0;
         else if (param == UAC8_MST_LOOPBACK && ch == 0) st->loopback = v1 ? 1 : 0;
-        else if (param == UAC8_MST_PHONES2_SRC && ch == 0 && v1 < 5) st->phones2_src = v1;
         else if (param == UAC8_MST_EFX_RET_MUTE && ch < UAC8_NUM_BUSES) st->efx_ret_mute[ch] = v1 ? 1 : 0;
         else if (param == UAC8_MST_EFX_RET && ch < UAC8_NUM_BUSES) st->efx_return_q7[ch] = uac8_decode_q7(v1, v2);
         else if (param == UAC8_MST_FADER && ch < UAC8_NUM_BUSES) st->master_fader_q7[ch] = uac8_decode_q7(v1, v2);
@@ -499,6 +498,7 @@ static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t para
         if (param == UAC8_SYS_SAMPLERATE) { int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (v1 >= 1 && v1 <= 6) st->sample_rate = (uint8_t)(v1 - 1); else if (v1 == 0) st->sample_rate = 0; }
         else if (param == UAC8_SYS_CLOCK && v1 < 4) st->clock_src = v1;
     } else if (grp == UAC8_GRP_GLOBAL && ch == 0) { if (param == UAC8_GLB_POWER_MGMT) st->power_mgmt = v1 ? 1 : 0;
+        else if (param == UAC8_GLB_PHONE2_SRC && v1 < 5) st->phones2_src = v1;
         else if (param == UAC8_GLB_UPSAMPLING) st->upsampling = v1 ? 1 : 0;
     }
 }
@@ -641,7 +641,7 @@ static void push_full_state_to_hw(app_ctx_t *app)
     }
     send_uac8_param(app, UAC8_GRP_EFFECT, 0, UAC8_EFX_ON, st.efx_on, 0);
     send_uac8_param(app, UAC8_GRP_EFFECT, 0, UAC8_EFX_TYPE, st.efx_type, 0);
-    send_uac8_param(app, UAC8_GRP_MASTER, 0, UAC8_MST_PHONES2_SRC, st.phones2_src, 0);
+    send_uac8_param(app, UAC8_GRP_GLOBAL, 0, UAC8_GLB_PHONE2_SRC, st.phones2_src, 0);
     send_uac8_param(app, UAC8_GRP_MASTER, 0, UAC8_MST_LOOPBACK, st.loopback ? 1 : 0, 0);
 
     for (int b = 0; b < UAC8_NUM_BUSES; b++) {
@@ -1391,7 +1391,7 @@ static void on_ph2_clicked(GtkToggleButton *b, gpointer d)
     int bus = GPOINTER_TO_INT(d);
     if (!gtk_toggle_button_get_active(b)) { sync_ui_from_state(&g_app); return; }
     pthread_mutex_lock(&g_app.lock); g_app.st.phones2_src = (uint8_t)bus; pthread_mutex_unlock(&g_app.lock);
-    send_uac8_param(&g_app, UAC8_GRP_MASTER, 0, UAC8_MST_PHONES2_SRC, (uint8_t)bus, 0);
+    send_uac8_param(&g_app, UAC8_GRP_GLOBAL, 0, UAC8_GLB_PHONE2_SRC, (uint8_t)bus, 0);
     sync_ui_from_state(&g_app);
 }
 
@@ -1640,7 +1640,7 @@ static void apply_css(void)
         ".bus-dig:checked { background-image: linear-gradient(180deg, #2a2d33 0%, #0f1114 100%); color: #5eb0ff; border-color: #000000; }"
         ".ph1-badge { background-image: linear-gradient(180deg, #32363e, #15171b); color: #ffffff; font-size: 8px; font-weight: bold; padding: 0 4px; border-radius: 7px; border: 1px solid #000000; }"
         ".ph2-btn { font-size: 8px; padding: 0 3px; border-radius: 7px; min-width: 13px; }"
-        ".ph2-btn:checked { background-image: linear-gradient(180deg, #ff9100, #e65100); color: #ffffff; }";
+        ".ph2-btn:checked, .ph2-btn:checked:hover { background-image: linear-gradient(180deg, #ff9100, #e65100); color: #ffffff; }";
 
     GtkCssProvider *prov = gtk_css_provider_new();
     gtk_css_provider_load_from_data(prov, css, -1, NULL);
