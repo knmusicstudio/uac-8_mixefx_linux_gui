@@ -98,7 +98,7 @@ typedef struct {
     GtkWidget *in_efx_knob[UAC8_NUM_IN_STRIPS], *in_meter[UAC8_NUM_IN_STRIPS];
 
     GtkWidget *sr_dot[6], *clk_btn[4], *clk_led[4], *laptop_gl;
-    GtkWidget *loopback_btn, *pwr_mgmt_btn, *mi_pwr_mgmt;
+    GtkWidget *loopback_btn, *pwr_mgmt_btn, *mi_pwr_mgmt, *upsampling_btn, *mi_upsampling;
     GtkWidget *mem_btn[3], *mem_save_btn;
     GtkWidget *daw_phase_btn[UAC8_NUM_DAW_PAIRS], *daw_efx_lbl[UAC8_NUM_DAW_PAIRS];
     GtkWidget *daw_efx_knob[UAC8_NUM_DAW_PAIRS], *daw_meter[UAC8_NUM_DAW_PAIRS];
@@ -292,7 +292,7 @@ static void fmt_pan(uint8_t v, char *buf, size_t n)
 static bool is_allowed_sysex_write(uint8_t grp, uint8_t ch, uint8_t param)
 {
     if (grp < UAC8_GRP_GLOBAL) return true;
-    if (grp == UAC8_GRP_GLOBAL && ch == 0 && param == UAC8_GLB_POWER_MGMT) return true;
+    if (grp == UAC8_GRP_GLOBAL && ch == 0 && (param == UAC8_GLB_POWER_MGMT || param == UAC8_GLB_UPSAMPLING)) return true;
     return false;
 }
 
@@ -499,6 +499,7 @@ static void apply_record(uac8_state_t *st, uint8_t grp, uint8_t ch, uint8_t para
         if (param == UAC8_SYS_SAMPLERATE) { int hw = read_alsa_hw_sr(&g_app); if (hw >= 0) { st->sample_rate = (uint8_t)hw; g_app.alsa_sr_seen = true; } else if (v1 >= 1 && v1 <= 6) st->sample_rate = (uint8_t)(v1 - 1); else if (v1 == 0) st->sample_rate = 0; }
         else if (param == UAC8_SYS_CLOCK && v1 < 4) st->clock_src = v1;
     } else if (grp == UAC8_GRP_GLOBAL && ch == 0) { if (param == UAC8_GLB_POWER_MGMT) st->power_mgmt = v1 ? 1 : 0;
+        else if (param == UAC8_GLB_UPSAMPLING) st->upsampling = v1 ? 1 : 0;
     }
 }
 
@@ -686,6 +687,7 @@ static bool load_state_file(const char *path, uac8_state_t *out_st)
         tmp.sample_rate = out_st->sample_rate;
         tmp.clock_src   = out_st->clock_src;
         tmp.power_mgmt  = out_st->power_mgmt;
+        tmp.upsampling  = out_st->upsampling;
         memset(tmp.meter_raw, 0, sizeof(tmp.meter_raw));
         memset(tmp.meter_peak, 0, sizeof(tmp.meter_peak));
         *out_st = tmp;
@@ -695,9 +697,9 @@ static bool load_state_file(const char *path, uac8_state_t *out_st)
 
 static void init_default_state(uac8_state_t *st)
 {
-    uint8_t sr = st->sample_rate, clk = st->clock_src, pm = st->power_mgmt;
+    uint8_t sr = st->sample_rate, clk = st->clock_src, pm = st->power_mgmt, ups = st->upsampling;
     memset(st, 0, sizeof(*st));
-    st->sample_rate = sr; st->clock_src = clk; st->power_mgmt = pm;
+    st->sample_rate = sr; st->clock_src = clk; st->power_mgmt = pm; st->upsampling = ups;
     st->efx_on = 1;
     for (int i = 0; i < UAC8_NUM_HW_CH; i++) st->efx_send_q7[i] = UAC8_Q7_INF;
     for (int i = 0; i < UAC8_NUM_DAW_CH; i++) st->daw_efx_send_q7[i] = UAC8_Q7_INF;
@@ -727,6 +729,7 @@ static void update_visibility(app_ctx_t *app)
     pthread_mutex_unlock(&app->lock);
 
     int max_adat = (sr >= 4) ? 2 : ((sr >= 2) ? 4 : 8);
+    int max_daw_pairs = (sr >= 4) ? 7 : ((sr >= 2) ? 8 : 10);
 
     for (int s = 8; s < UAC8_NUM_IN_STRIPS; s++) {
         if (app->in_top_cols[s]) gtk_widget_set_visible(app->in_top_cols[s], app->show_digital);
@@ -736,17 +739,24 @@ static void update_visibility(app_ctx_t *app)
             bool adat_ok = ((s - 9) < max_adat);
             if (app->in_top_cols[s]) gtk_widget_set_sensitive(app->in_top_cols[s], adat_ok);
             gtk_widget_set_sensitive(app->mix_in_cols[s], adat_ok);
+            gtk_widget_set_sensitive(app->in_flow_lbl[s], adat_ok);
         }
     }
     for (int p = 1; p < UAC8_NUM_DAW_PAIRS; p++) {
         gtk_widget_set_visible(app->daw_top_cols[p], app->show_daw_ext);
         gtk_widget_set_visible(app->mix_daw_cols[p], app->show_daw_ext);
         gtk_widget_set_visible(app->daw_flow_lbl[p], app->show_daw_ext);
+        bool daw_ok = (p < max_daw_pairs);
+        gtk_widget_set_sensitive(app->daw_top_cols[p], daw_ok);
+        gtk_widget_set_sensitive(app->mix_daw_cols[p], daw_ok);
+        gtk_widget_set_sensitive(app->daw_flow_lbl[p], daw_ok);
     }
     for (int b = 6; b < UAC8_NUM_BUSES; b++) {
         int adat_pair_end = (b - 6 + 1) * 2;
         gtk_widget_set_sensitive(app->bus_tab_btn[b], adat_pair_end <= max_adat);
     }
+    if (app->upsampling_btn) gtk_widget_set_sensitive(app->upsampling_btn, sr < 2);
+    if (app->mi_upsampling) gtk_widget_set_sensitive(app->mi_upsampling, sr < 2);
     if (app->dig_exp_btn)
         gtk_button_set_label(GTK_BUTTON(app->dig_exp_btn), app->show_digital ? "DIGITAL ◀" : "DIGITAL ▶");
     if (app->daw_exp_btn)
@@ -773,6 +783,8 @@ static void sync_ui_from_state(app_ctx_t *app)
     uac8_state_t st = app->st;
     int bus = app->active_bus;
     bool conn = app->connected;
+    int max_adat_sr = (st.sample_rate >= 4) ? 2 : ((st.sample_rate >= 2) ? 4 : 8);
+    if (bus >= 6 && (bus - 6 + 1) * 2 > max_adat_sr) { bus = 0; app->active_bus = 0; }
     pthread_mutex_unlock(&app->lock);
 
     gtk_label_set_text(GTK_LABEL(app->status_lbl), conn ? "● ONLINE" : "○ OFFLINE");
@@ -815,6 +827,15 @@ static void sync_ui_from_state(app_ctx_t *app)
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pwr_mgmt_btn), st.power_mgmt != 0);
     if (app->mi_pwr_mgmt)
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->mi_pwr_mgmt), st.power_mgmt != 0);
+    bool ups_ok = (st.sample_rate < 2);
+    if (app->upsampling_btn) {
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->upsampling_btn), ups_ok && st.upsampling != 0);
+        gtk_widget_set_sensitive(app->upsampling_btn, ups_ok);
+    }
+    if (app->mi_upsampling) {
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(app->mi_upsampling), ups_ok && st.upsampling != 0);
+        gtk_widget_set_sensitive(app->mi_upsampling, ups_ok);
+    }
 
     for (int p = 0; p < UAC8_NUM_DAW_PAIRS; p++) {
         int ch = p * 2;
@@ -1016,7 +1037,7 @@ static void on_entry_activate(GtkEntry *e, gpointer d)
 static gboolean on_readout_clicked(GtkWidget *w, GdkEventButton *ev, gpointer d)
 {
     (void)w;
-    if (ev->button != 1) return FALSE;
+    if (ev->button != 1 || !gtk_widget_is_sensitive(w)) return FALSE;
     readout_edit_t *ed = (readout_edit_t *)d;
 
     GtkWidget *dlg = gtk_dialog_new_with_buttons("Enter Value", GTK_WINDOW(g_app.window),
@@ -1254,6 +1275,30 @@ static void on_menu_pwr_mgmt_toggled(GtkCheckMenuItem *mi, gpointer d)
     (void)d;
     if (g_app.updating_ui) return;
     set_pwr_mgmt_state(gtk_check_menu_item_get_active(mi) ? 1 : 0);
+}
+
+static void set_upsampling_state(uint8_t v)
+{
+    pthread_mutex_lock(&g_app.lock);
+    if (g_app.st.sample_rate >= 2) { pthread_mutex_unlock(&g_app.lock); sync_ui_from_state(&g_app); return; }
+    g_app.st.upsampling = v ? 1 : 0;
+    pthread_mutex_unlock(&g_app.lock);
+    send_uac8_param(&g_app, UAC8_GRP_GLOBAL, 0, UAC8_GLB_UPSAMPLING, v ? 1 : 0, 0);
+    sync_ui_from_state(&g_app);
+}
+
+static void on_upsampling_toggled(GtkToggleButton *b, gpointer d)
+{
+    (void)d;
+    if (g_app.updating_ui) return;
+    set_upsampling_state(gtk_toggle_button_get_active(b) ? 1 : 0);
+}
+
+static void on_menu_upsampling_toggled(GtkCheckMenuItem *mi, gpointer d)
+{
+    (void)d;
+    if (g_app.updating_ui) return;
+    set_upsampling_state(gtk_check_menu_item_get_active(mi) ? 1 : 0);
 }
 
 static void on_efx_on_toggled(GtkToggleButton *b, gpointer d)
@@ -1574,7 +1619,7 @@ static void apply_css(void)
         ".ch-ana { color: #141619; font-weight: bold; }"
         ".ch-dig { color: #0a58b8; font-weight: bold; }"
         ".clip-tag { font-size: 7px; font-weight: bold; color: #2b2e34; }"
-        ".readout { background-image: linear-gradient(180deg, #aeb3bb, #c4c8cf); color: #101214; border: 1px solid #7a7f88; border-radius: 2px; padding: 0 3px; font-weight: bold; min-height: 13px; }"
+        ".readout { background-image: linear-gradient(180deg, #aeb3bb, #c4c8cf); color: #101214; border: 1px solid #7a7f88; border-radius: 2px; padding: 0 3px; font-weight: bold; min-height: 13px; } .strip-col:disabled, .dig-col:disabled, .daw-col:disabled { background-image: none; background-color: #c8cbd2; border-color: #a3a8b2; } label:disabled { color: #7a7f89; } .readout:disabled { background-image: none; background-color: #c2c5cc; color: #7a7f89; border-color: #9ba0aa; }"
         ".sub-bar { background-color: rgba(0,0,0,0.03); padding: 1px 0; }"
         ".brand-panel { background-image: linear-gradient(180deg, #e7e9ed 0%, #c5c9d0 60%, #d8dbe0 100%); border: 2px solid #16181c; border-radius: 4px; padding: 3px; }"
         ".zoom-logo { font-size: 16px; font-weight: 900; letter-spacing: 2px; color: #16181b; }"
@@ -1675,6 +1720,9 @@ static void build_ui(app_ctx_t *app)
     GtkWidget *m_sys = gtk_menu_new();
     app->mi_pwr_mgmt = gtk_check_menu_item_new_with_label("Enable Power Management function.");
     g_signal_connect(app->mi_pwr_mgmt, "toggled", G_CALLBACK(on_menu_pwr_mgmt_toggled), NULL);
+    app->mi_upsampling = gtk_check_menu_item_new_with_label("Enable Upsampling function (44.1 / 48 kHz).");
+    g_signal_connect(app->mi_upsampling, "toggled", G_CALLBACK(on_menu_upsampling_toggled), NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(m_sys), app->mi_upsampling);
     gtk_menu_shell_append(GTK_MENU_SHELL(m_sys), app->mi_pwr_mgmt);
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(mi_sys), m_sys);
     gtk_menu_shell_append(GTK_MENU_SHELL(mbar), mi_sys);
@@ -1948,6 +1996,11 @@ static void build_ui(app_ctx_t *app)
     gtk_box_pack_start(GTK_BOX(sys_hb), app->loopback_btn, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(sys_hb), app->pwr_mgmt_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(daw0_col), sys_hb, FALSE, FALSE, 1);
+    app->upsampling_btn = gtk_toggle_button_new_with_label("UPSAMPLING");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->upsampling_btn), "eco-btn");
+    gtk_widget_set_tooltip_text(app->upsampling_btn, "Enable Upsampling function (44.1 / 48 kHz only).");
+    g_signal_connect(app->upsampling_btn, "toggled", G_CALLBACK(on_upsampling_toggled), NULL);
+    gtk_box_pack_start(GTK_BOX(daw0_col), app->upsampling_btn, FALSE, FALSE, 0);
 
 
     gtk_box_pack_start(GTK_BOX(daw0_col), gtk_label_new(""), TRUE, TRUE, 0);
