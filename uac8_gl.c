@@ -785,25 +785,41 @@ static gboolean on_gl_laptop_render(GtkGLArea *area, GdkGLContext *ctx, gpointer
     bool conn = false, lb = false;
     uac8_get_conn_loopback(&conn, &lb);
 
-    float cx = lw * 0.5f, cy = lh * 0.5f;
-    if (conn) push_line(cx - 32.0f, cy, cx - 19.0f, cy, 2.0f, 0.98f,0.55f,0.08f,1.0f);
-    if (lb)   push_line(cx + 19.0f, cy, cx + 32.0f, cy, 2.0f, 0.98f,0.55f,0.08f,1.0f);
+    float cx = lw * 0.5f, cy = 14.5f;
+    float cr = conn ? 0.98f : 0.55f, cg = conn ? 0.55f : 0.58f, cb = conn ? 0.08f : 0.63f;
+    float lr = lb   ? 0.98f : 0.55f, lg = lb   ? 0.55f : 0.58f, lb_b = lb ? 0.08f : 0.63f;
 
-    push_rect(cx - 18.0f, cy - 11.0f, 36.0f, 20.0f,
-              0.38f,0.40f,0.44f,1.0f, 0.22f,0.24f,0.27f,1.0f, 0.10f,0.11f,0.13f,1.0f);
-    push_rect(cx - 15.0f, cy - 8.0f, 30.0f, 14.0f,
-              0.55f,0.58f,0.62f,1.0f, 0.32f,0.34f,0.38f,1.0f, 0,0,0,0);
-    push_rect(cx - 22.0f, cy + 9.0f, 44.0f, 3.5f,
-              0.82f,0.84f,0.87f,1.0f, 0.48f,0.50f,0.55f,1.0f, 0.14f,0.15f,0.18f,1.0f);
-
-    push_circle(cx - 32.0f, cy, 3.8f,
+    /* Left: INPUT -> PC */
+    push_line(cx - 63.0f, cy, cx - 44.0f, cy, 2.2f, cr, cg, cb, 1.0f);
+    push_line(cx - 36.0f, cy, cx - 23.0f, cy, 2.2f, cr, cg, cb, 1.0f);
+    push_tri(cx - 24.0f, cy - 4.5f, cx - 24.0f, cy + 4.5f, cx - 17.5f, cy, cr, cg, cb, 1.0f);
+    push_circle(cx - 40.0f, cy, 3.8f,
                 conn ? 0.98f : 0.26f, conn ? 0.55f : 0.22f, conn ? 0.08f : 0.20f, 1.0f,
                 conn ? 0.75f : 0.18f, conn ? 0.35f : 0.16f, conn ? 0.02f : 0.15f, 1.0f,
-                0.15f,0.16f,0.18f,1.0f);
-    push_circle(cx + 32.0f, cy, 3.8f,
+                0.15f, 0.16f, 0.18f, 1.0f);
+
+    /* Bottom: PC -> DAW 1/2 */
+    push_line(cx, cy + 11.5f, cx, cy + 17.5f, 2.2f, cr, cg, cb, 1.0f);
+    push_tri(cx - 4.5f, cy + 16.5f, cx + 4.5f, cy + 16.5f, cx, cy + 22.5f, cr, cg, cb, 1.0f);
+
+    /* Right: MAIN OUT -> LOOPBACK U-turn -> PC */
+    push_line(cx + 26.0f, cy + 18.5f, cx + 58.0f, cy + 18.5f, 2.0f, lr, lg, lb_b, 1.0f);
+    push_line(cx + 58.0f, cy + 18.5f, cx + 58.0f, cy, 2.0f, lr, lg, lb_b, 1.0f);
+    push_line(cx + 58.0f, cy, cx + 44.0f, cy, 2.2f, lr, lg, lb_b, 1.0f);
+    push_line(cx + 36.0f, cy, cx + 23.0f, cy, 2.2f, lr, lg, lb_b, 1.0f);
+    push_tri(cx + 24.0f, cy - 4.5f, cx + 24.0f, cy + 4.5f, cx + 17.5f, cy, lr, lg, lb_b, 1.0f);
+    push_circle(cx + 40.0f, cy, 3.8f,
                 lb ? 0.98f : 0.26f, lb ? 0.55f : 0.22f, lb ? 0.08f : 0.20f, 1.0f,
                 lb ? 0.75f : 0.18f, lb ? 0.35f : 0.16f, lb ? 0.02f : 0.15f, 1.0f,
-                0.15f,0.16f,0.18f,1.0f);
+                0.15f, 0.16f, 0.18f, 1.0f);
+
+    /* Laptop */
+    push_rect(cx - 16.0f, cy - 10.5f, 32.0f, 18.0f,
+              0.38f, 0.40f, 0.44f, 1.0f, 0.22f, 0.24f, 0.27f, 1.0f, 0.10f, 0.11f, 0.13f, 1.0f);
+    push_rect(cx - 13.5f, cy - 8.0f, 27.0f, 13.0f,
+              0.55f, 0.58f, 0.62f, 1.0f, 0.32f, 0.34f, 0.38f, 1.0f, 0, 0, 0, 0);
+    push_rect(cx - 20.0f, cy + 7.5f, 40.0f, 3.5f,
+              0.82f, 0.84f, 0.87f, 1.0f, 0.48f, 0.50f, 0.55f, 1.0f, 0.14f, 0.15f, 0.18f, 1.0f);
 
     flush_prims(GTK_WIDGET(area), lw, lh, pw, ph);
     return TRUE;
