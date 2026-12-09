@@ -545,7 +545,7 @@ static void *midi_rx_worker(void *arg)
                                     if (k < 8) app->st.clip_latched[k] = true;
                                 } else if (seg >= app->meter_hold[k]) {
                                     app->meter_hold[k] = seg;
-                                    app->meter_hold_ttl[k] = 28;
+                                    app->meter_hold_ttl[k] = 11;
                                 }
                             }
                             pthread_mutex_unlock(&app->lock);
@@ -583,7 +583,7 @@ static gboolean on_meter_tick(gpointer data)
         uint8_t cur = scale_meter_seg(app->st.meter_raw[k]);
         if (app->meter_hold[k] > cur) {
             if (app->meter_hold_ttl[k] > 0) app->meter_hold_ttl[k]--;
-            else if ((app->decay_div & 3) == 0) app->meter_hold[k]--;
+            else if ((app->decay_div & 1) == 0) app->meter_hold[k]--;
         } else if (cur < 8) {
             app->meter_hold[k] = cur;
         }
@@ -601,7 +601,7 @@ static gboolean on_meter_tick(gpointer data)
             gtk_gl_area_queue_render(GTK_GL_AREA(app->daw_meter[p]));
     }
     gtk_gl_area_queue_render(GTK_GL_AREA(app->master_meter));
-    if ((app->decay_div & 3) == 0) {
+    if ((app->decay_div & 7) == 0) {
         int hw_sr = read_alsa_hw_sr(app);
         if (hw_sr >= 0) { app->alsa_sr_seen = true;
             bool sr_chg = false;
@@ -2454,7 +2454,7 @@ int main(int argc, char **argv)
 
     if (g_app.connected) request_uac8_dump(&g_app);
 
-    g_app.meter_timer_id = g_timeout_add(16, on_meter_tick, &g_app);
+    g_app.meter_timer_id = g_timeout_add(40, on_meter_tick, &g_app);
     gtk_widget_show_all(g_app.window);
     update_visibility(&g_app);
     gtk_window_set_resizable(GTK_WINDOW(g_app.window), FALSE);
