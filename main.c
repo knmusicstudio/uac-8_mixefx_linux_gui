@@ -1587,7 +1587,7 @@ static void on_menu_about(GtkMenuItem *mi, gpointer d)
     GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(g_app.window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         GTK_MESSAGE_INFO, GTK_BUTTONS_OK,
-        "UAC-8 MixEfx (Linux OpenGL Edition)\nVersion 1.0.0\nALSA RawMIDI + GtkGLArea Hardware Mixer");
+        "UAC-8 MixEfx (Linux OpenGL Edition)\nVersion 0.2.0\nALSA RawMIDI + GtkGLArea Hardware Mixer");
     gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
 }
