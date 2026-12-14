@@ -1595,13 +1595,12 @@ static void on_menu_about(GtkMenuItem *mi, gpointer d)
 static void on_menu_reload_hw(GtkMenuItem *mi, gpointer d) { (void)mi; (void)d; request_uac8_dump(&g_app); }
 static void on_menu_reconnect(GtkMenuItem *mi, gpointer d) { (void)mi; (void)d; if (open_uac8_midi(&g_app)) request_uac8_dump(&g_app); sync_ui_from_state(&g_app); }
 
+static void quit_app_completely(void);
+
 static void on_window_destroy(GtkWidget *w, gpointer d)
 {
     (void)w; (void)d;
-    pthread_mutex_lock(&g_app.lock); g_app.running = false; pthread_cond_broadcast(&g_app.tx_cond); pthread_mutex_unlock(&g_app.lock);
-    if (g_app.meter_timer_id > 0)     { g_source_remove(g_app.meter_timer_id);     g_app.meter_timer_id = 0; }
-    if (g_app.mem_blink_timer_id > 0) { g_source_remove(g_app.mem_blink_timer_id); g_app.mem_blink_timer_id = 0; }
-    gtk_main_quit();
+    quit_app_completely();
 }
 
 static void apply_css(void)
@@ -2376,7 +2375,18 @@ static void restore_from_tray(void)
 static void quit_app_completely(void)
 {
     g_force_quit = TRUE;
-    gtk_main_quit();
+    g_app.running = false;
+    if (g_app.meter_timer_id > 0)     { g_source_remove(g_app.meter_timer_id);     g_app.meter_timer_id = 0; }
+    if (g_app.mem_blink_timer_id > 0) { g_source_remove(g_app.mem_blink_timer_id); g_app.mem_blink_timer_id = 0; }
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    if (g_tray_icon) gtk_status_icon_set_visible(g_tray_icon, FALSE);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    if (g_app.window) gtk_widget_hide(g_app.window);
+    if (gdk_display_get_default()) gdk_display_sync(gdk_display_get_default());
+    pthread_mutex_lock(&g_app.lock);
+    pthread_cond_broadcast(&g_app.tx_cond);
+    pthread_mutex_unlock(&g_app.lock);
+    _exit(0);
 }
 
 static gboolean on_window_delete_to_tray(GtkWidget *w, GdkEvent *ev, gpointer d)
@@ -2396,20 +2406,49 @@ static void on_tray_activate(GtkStatusIcon *si, gpointer d)
         restore_from_tray();
 }
 
+static gboolean on_tray_mi_show_press(GtkWidget *w, GdkEventButton *ev, gpointer d)
+{
+    if (ev->button != 1) return FALSE;
+    GtkWidget *parent = gtk_widget_get_parent(w);
+    if (GTK_IS_MENU_SHELL(parent)) gtk_menu_shell_deactivate(GTK_MENU_SHELL(parent));
+    on_tray_activate((GtkStatusIcon *)d, NULL);
+    return TRUE;
+}
+
+static gboolean on_tray_mi_quit_press(GtkWidget *w, GdkEventButton *ev, gpointer d)
+{
+    (void)w; (void)d;
+    if (ev->button != 1) return FALSE;
+    quit_app_completely();
+    return TRUE;
+}
+
+static void on_tray_mi_quit_activate(GtkMenuItem *mi, gpointer d)
+{
+    (void)mi; (void)d;
+    quit_app_completely();
+}
+
 static void on_tray_popup(GtkStatusIcon *si, guint btn, guint act_time, gpointer d)
 {
     (void)d;
-    GtkWidget *menu = gtk_menu_new();
-    GtkWidget *mi_show = gtk_menu_item_new_with_label("Show / Hide UAC-8 MixEfx");
-    GtkWidget *mi_quit = gtk_menu_item_new_with_label("Exit");
-    g_signal_connect_swapped(mi_show, "activate", G_CALLBACK(on_tray_activate), si);
-    g_signal_connect(mi_quit, "activate", G_CALLBACK(quit_app_completely), NULL);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_show);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_quit);
-    gtk_widget_show_all(menu);
+    static GtkWidget *menu = NULL;
+    if (!menu) {
+        menu = gtk_menu_new();
+        g_object_ref_sink(menu);
+        GtkWidget *mi_show = gtk_menu_item_new_with_label("Show / Hide UAC-8 MixEfx");
+        GtkWidget *mi_quit = gtk_menu_item_new_with_label("Exit");
+        g_signal_connect(mi_show, "button-press-event", G_CALLBACK(on_tray_mi_show_press), si);
+        g_signal_connect_swapped(mi_show, "activate", G_CALLBACK(on_tray_activate), si);
+        g_signal_connect(mi_quit, "button-press-event", G_CALLBACK(on_tray_mi_quit_press), NULL);
+        g_signal_connect(mi_quit, "activate", G_CALLBACK(on_tray_mi_quit_activate), NULL);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_show);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi_quit);
+        gtk_widget_show_all(menu);
+    }
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, gtk_status_icon_position_menu, si, btn, act_time);
+    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, gtk_status_icon_position_menu, si, btn, act_time ? act_time : gtk_get_current_event_time());
     G_GNUC_END_IGNORE_DEPRECATIONS
 }
 
